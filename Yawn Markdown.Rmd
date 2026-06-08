@@ -1,0 +1,122 @@
+---
+title: "Yawn Markdown"
+author: "StellaRaymond"
+date: "2026-05-25"
+output: html_document
+---
+
+```{r library}
+required_packages <-function(...) { 
+  libs<-unlist(list(...)) 
+  req<-suppressMessages(suppressWarnings(unlist(lapply(libs,require,character.only=TRUE)))) 
+  need<-libs[req==FALSE] 
+  if(length(need)>0){ 
+    install.packages(need, repos = "http://cran.us.r-project.org") 
+    lapply(need, 
+           library, 
+           character.only=TRUE) 
+  }
+  else{message("All packages installed & ready.")} 
+}
+
+required_packages("tidyverse", "readxl", "janitor")
+
+```
+
+```{r weather file upload}
+Weather <- read_csv(
+  "Colorado_RattleCam_Weather_Station_7-1-24_12-00_AM_3_Month_1780249072_v2.csv", 
+  skip = 5, show_col_types = FALSE) 
+names(Weather) <- c("date_time", "barometer_in_hg", "temp_f", "high_temp_f", "low_temp_f",
+                    "humidity", "dew_point_f", "wet_bulb_f", 
+                    "wind_speed_mph", "wind_direction", "wind_run_mi", 
+                    "high_wind_speed_mph", "high_wind_direction", "wind_chill_f", 
+                    "heat_index_f", "thw_index_f", "rain_in", "rain_rate_in_h", 
+                    "et_in", "uv_index", "uv_dose_meds", "high_uv_index", 
+                    "heating_degree_days", "cooling_degree_days")
+
+Weather <- Weather |> 
+  mutate(
+    date_time = mdy_hm(date_time),
+    temp_f = str_replace(temp_f, "--", ""),
+    temp_f = as.numeric(temp_f))
+```
+
+
+```{r function prep}
+nearest_temp <- function(obs_time, weather_df) {
+  idx <- which.min(abs(difftime(
+    weather_df$date_time,
+    obs_time,
+    units = "secs"
+  )))
+  weather_df$temp_f[idx]
+}
+
+convert_seconds <- function(x) {
+  mins <- str_extract(x, "\\d+(?=\\s*min)")  |> as.numeric()
+  secs <- str_extract(x, "\\d+(?=\\s*sec)") |>  as.numeric()
+  mins[is.na(mins)] <- 0
+  secs[is.na(secs)] <- 0
+  mins * 60 + secs
+}
+```
+
+
+```{r yawn file upload}
+
+Raw_yawn_data <- read_xlsx("Yawn Data.xlsx", sheet = "Master data") |> 
+  select(!c("...4","...30":"...35", `mouth gape`)) |> 
+  dplyr::rename(DMY = `date (day/month/year)`,
+                Time = `time (mountain time, military time)`,
+                type = `yawn or gape?`,
+                age_class = `baby or adult?`,
+                time_frame_before = `time frame (before)`, 
+                time_frame_after = `time frame (after)`,
+                yawn_duration = `yawn duration (s)`,
+                symmetry = `asymmetrical (a) or symmetrical (s)?`, 
+                position = `position (straight, loose coil, or tight coil)`,
+                rubs_amount_before = `face rubs (#, 2 min before yawn)`,
+                rubs_amount_after = `face rubs (#, 2 min after yawn)`, 
+                rubs_presence_before = `face rubs (yes or no, 2 min before yawn)`,
+                rubs_presence_after = `face rubs (yes or no, 2 min after yawn)`,
+                movement_before = `movement (2 min before)`,
+                movement_after = `movement (2 min after)`,
+                jolts_after = `jolts after`,
+                tongue_flicks_before = `tongue flick (before)`,
+                tongue_flicks_after = `tongue flick (after)`,
+                within_1min = `w/in 1 m?`,
+                eye_status = `eyes (cloudy or clear?)`,
+                skin_status = `skin (dull or shiny?)`
+                ) |> 
+  mutate(Time = hms(format(Time, "%H:%M:%S")),
+         obs_date_time = DMY + Time,
+         yawn_duration = str_replace(yawn_duration, "NA", ""), 
+         time_frame_before = str_replace(time_frame_before, "NA", ""), 
+         time_frame_after = str_replace(time_frame_after, "NA", ""), 
+         rubs_amount_before = str_replace(rubs_amount_before, "NA", ""),
+         rubs_amount_after = str_replace(rubs_amount_after, "NA", ""),
+         rubs_presence_before = str_replace(rubs_presence_before, "NA", ""),
+         rubs_presence_after = str_replace(rubs_presence_after, "NA", ""),
+         tongue_flicks_before = str_replace(tongue_flicks_before, "NA", ""),
+         tongue_flicks_after = str_replace(tongue_flicks_after, "NA", ""),
+         age_class = str_replace(age_class, "NA", "UNK"), 
+         yawn_ID = paste0("Yawn_", row_number()),
+         time_frame_before_sec = convert_seconds(time_frame_before),
+         time_frame_after_sec = convert_seconds(time_frame_after)) |> 
+  filter(!(URL == "https://youtu.be/wmzsdAG3MqE?t=2908"), #garter snake 1
+         !(URL == "https://youtu.be/veQpQ4QV3QM?t=40157"), #garter snake 2
+         !(type == "NA") #remove strange observations
+         ) 
+
+
+```
+
+```{r}
+
+
+
+
+```
+
+
