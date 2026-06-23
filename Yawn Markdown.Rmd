@@ -5,6 +5,8 @@ date: "2026-05-25"
 output: html_document
 ---
 
+##Packages
+
 ```{r library}
 required_packages <-function(...) { 
   libs<-unlist(list(...)) 
@@ -19,15 +21,18 @@ required_packages <-function(...) {
   else{message("All packages installed & ready.")} 
 }
 
-required_packages("tidyverse", "readxl", "janitor")
+required_packages("tidyverse", "readxl", "janitor", "lmerTest")
 
 ```
+
+##Read in Weather
 
 ```{r weather file upload}
 Weather <- read_csv(
   "Colorado_RattleCam_Weather_Station_7-1-24_12-00_AM_3_Month_1780249072_v2.csv", 
   skip = 5, show_col_types = FALSE) 
-names(Weather) <- c("date_time", "barometer_in_hg", "temp_f", "high_temp_f", "low_temp_f",
+names(Weather) <- c("date_time", "barometer_in_hg", "temp_f", 
+                    "high_temp_f", "low_temp_f",
                     "humidity", "dew_point_f", "wet_bulb_f", 
                     "wind_speed_mph", "wind_direction", "wind_run_mi", 
                     "high_wind_speed_mph", "high_wind_direction", "wind_chill_f", 
@@ -39,19 +44,19 @@ Weather <- Weather |>
   mutate(
     date_time = mdy_hm(date_time),
     temp_f = str_replace(temp_f, "--", ""),
-    temp_f = as.numeric(temp_f))
+    temp_f = as.numeric(temp_f)) |> 
+  select(!c("high_temp_f", "low_temp_f",
+            "barometer_in_hg", "dew_point_f", "wet_bulb_f", 
+            "wind_speed_mph", "wind_direction", "wind_run_mi",
+            "high_wind_speed_mph", "high_wind_direction", "wind_chill_f",
+            "thw_index_f", "rain_in", "rain_rate_in_h", "et_in",
+            "uv_dose_meds", "high_uv_index",
+            "heating_degree_days", "cooling_degree_days"))
 ```
 
+##Create Functions
 
 ```{r function prep}
-nearest_temp <- function(obs_time, weather_df) {
-  idx <- which.min(abs(difftime(
-    weather_df$date_time,
-    obs_time,
-    units = "secs"
-  )))
-  weather_df$temp_f[idx]
-}
 
 convert_seconds <- function(x) {
   mins <- str_extract(x, "\\d+(?=\\s*min)")  |> as.numeric()
@@ -62,11 +67,11 @@ convert_seconds <- function(x) {
 }
 ```
 
+##Read in and Rename
 
 ```{r yawn file upload}
-
-Raw_yawn_data <- read_xlsx("Yawn Data.xlsx", sheet = "Master data") |> 
-  select(!c("...4","...30":"...35", `mouth gape`)) |> 
+yawn_data_only <- read_xlsx("Yawn Data.xlsx", sheet = "Master data") |> 
+  select(!c("breaths", "...4","...30":"...35", `mouth gape`)) |> 
   dplyr::rename(DMY = `date (day/month/year)`,
                 Time = `time (mountain time, military time)`,
                 type = `yawn or gape?`,
@@ -100,23 +105,70 @@ Raw_yawn_data <- read_xlsx("Yawn Data.xlsx", sheet = "Master data") |>
          rubs_presence_after = str_replace(rubs_presence_after, "NA", ""),
          tongue_flicks_before = str_replace(tongue_flicks_before, "NA", ""),
          tongue_flicks_after = str_replace(tongue_flicks_after, "NA", ""),
+         eye_status = str_replace(eye_status, "NA", ""),
+         skin_status = str_replace(skin_status, "NA", ""),
          age_class = str_replace(age_class, "NA", "UNK"), 
          yawn_ID = paste0("Yawn_", row_number()),
-         time_frame_before_sec = convert_seconds(time_frame_before),
-         time_frame_after_sec = convert_seconds(time_frame_after)) |> 
+         time_frame_sec_before = convert_seconds(time_frame_before),
+         time_frame_sec_after = convert_seconds(time_frame_after),
+         yawn_duration = as.numeric(yawn_duration),
+         #temp = nearest_temp(obs_date_time, Weather)
+         DateTime = DMY + Time
+         ) |> 
   filter(!(URL == "https://youtu.be/wmzsdAG3MqE?t=2908"), #garter snake 1
          !(URL == "https://youtu.be/veQpQ4QV3QM?t=40157"), #garter snake 2
          !(type == "NA") #remove strange observations
          ) 
-
+all_yawn_data <- yawn_data_only %>%
+  left_join(Weather,
+    by = join_by(closest(DateTime >= date_time)))
 
 ```
 
 ```{r}
+long_yawn_data <- all_yawn_data |>
+  # rename(before = rubs_amount_before, 
+  #        after = rubs_amount_after) |> 
+  # pivot_longer(cols = c(before, after), 
+  #              names_to = "interval",
+  #              values_to = "rubs_amount") |> 
+  pivot_longer(
+    cols = matches("_(before|after)$"),
+    names_to = c(".value", "interval"),
+    names_pattern = "(.+)_(before|after)$") |> 
+  mutate(rubs_amount = as.numeric(rubs_amount))
+
+write_csv(long_yawn_data, "long_yawn_data.csv")
+```
 
 
+```{r}
+facerub_lm <- lmer(rubs_amount ~ interval * age_class + 
+                   eye_status + skin_status +
+                   (1|yawn_ID), 
+                 data = filter(long_yawn_data, 
+                               age_class != "UNK", 
+                               eye_status != "NIGHT",
+                               skin_status != "NA"),
+                 na.action = na.omit)
 
+duration_lm <- lm(yawn_duration ~ eye_status + skin_status + age_class,
+                  data = filter(yawn_data, 
+                               age_class != "UNK", 
+                               eye_status != "NIGHT",
+                               skin_status != "NA"),
+                  na.action = na.omit)
+
+
+summary(facerub_lm)
+summary(duration_lm)
+
+pairs(emmeans(duration_lm, ~ age_class))
 
 ```
 
 
+```{r}
+write_csv(long_yawn_data, "long_yawn_data.csv")
+write_csv(all_yawn_data, "yawn_data.csv")
+```
