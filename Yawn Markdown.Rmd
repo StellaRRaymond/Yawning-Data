@@ -44,7 +44,9 @@ Weather <- Weather |>
   mutate(
     date_time = mdy_hm(date_time),
     temp_f = str_replace(temp_f, "--", ""),
-    temp_f = as.numeric(temp_f)) |> 
+    humidity = str_replace(humidity, "--", ""), 
+    temp_f = as.numeric(temp_f),
+    humidity = as.numeric(humidity)) |> 
   select(!c("high_temp_f", "low_temp_f",
             "barometer_in_hg", "dew_point_f", "wet_bulb_f", 
             "wind_speed_mph", "wind_direction", "wind_run_mi",
@@ -148,21 +150,24 @@ facerub_lm <- lmer(rubs_amount ~ interval * age_class +
                    (1|yawn_ID), 
                  data = filter(long_yawn_data, 
                                age_class != "UNK", 
-                               eye_status != "NIGHT",
-                               skin_status != "NA"),
+                               eye_status != "NA", "NIGHT"),
+                               skin_status != c("NA", "NIGHT"),
                  na.action = na.omit)
 
-duration_lm <- lm(yawn_duration ~ eye_status + skin_status + age_class,
-                  data = filter(yawn_data, 
+duration_lm <- lm(yawn_duration ~ symmetry + eye_status + skin_status + age_class + temp_f + humidity,
+                  data = filter(all_yawn_data, 
                                age_class != "UNK", 
-                               eye_status != "NIGHT",
-                               skin_status != "NA"),
+                               #eye_status != ("NIGHT"|"NA"),
+                               #skin_status != ("NIGHT"|"NA")),
+                  ),
                   na.action = na.omit)
 
 
 summary(facerub_lm)
 summary(duration_lm)
 
+library("emmeans")
+pairs(emmeans(facerub_lm, ~ age_class:interval))
 pairs(emmeans(duration_lm, ~ age_class))
 
 ```
@@ -172,3 +177,4 @@ pairs(emmeans(duration_lm, ~ age_class))
 write_csv(long_yawn_data, "long_yawn_data.csv")
 write_csv(all_yawn_data, "yawn_data.csv")
 ```
+
