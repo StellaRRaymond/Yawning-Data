@@ -127,7 +127,7 @@ yawn_data_only <- read_xlsx("Yawn Data.xlsx", sheet = "Master data") |>
          tongue_flicks_rate_after =  tongue_flicks_after/time_frame_sec_after,
          rubs_amount_rate_before = rubs_amount_before/time_frame_sec_before,
          rubs_amount_rate_after =  rubs_amount_after/time_frame_sec_after,
-         age_class = str_replace(age_class, "baby", "Baby"),
+         age_class = str_replace(age_class, "baby", "Neonate"),
          age_class = str_replace(age_class, "adult", "Adult")
          ) |> 
   filter(!(URL == "https://youtu.be/wmzsdAG3MqE?t=2908"), #garter snake 1
@@ -146,54 +146,6 @@ all_yawn_data <- yawn_data_only |>
 #   filter(Time >= hms("08:00:00"))
 
 ```
-
-```{r}
-time_of_day_df <- Weather |>
-  filter(hour(date_time) >= 8 & hour(date_time) <= 20) |>
-  mutate(time_bin = format(date_time, "%H:%M")) |>
-  group_by(time_bin, time_decimal) |>
-  summarise(mean_temp_c = mean(temp_c, na.rm = TRUE),
-            min_avg_temp_c = min(temp_c, na.rm = TRUE),
-            max_avg_temp_c = max(temp_c, na.rm = TRUE),
-            .groups = "drop") |>
-  left_join(
-    all_yawn_data |>
-      filter(hour(DateTime) >= 8, hour(DateTime) <= 20) |>
-      mutate(time_bin = format(date_time, "%H:%M")) |>
-      count(time_bin, name = "total_yawns"),
-    by = "time_bin") |>
-  mutate(total_yawns = replace_na(total_yawns, 0),
-         total_yawns = as.numeric(total_yawns))
-
-date_time_df <- Weather |>
-  left_join(
-    all_yawn_data |>
-      count(date_time, name = "total_yawns"),
-    by = "date_time") |>
-  mutate(date = ymd(format(date_time, "%Y-%m-%d")),
-         total_yawns = as.numeric(total_yawns)) |> 
-  group_by(date) |>
-  summarise(mean_temp_c = mean(temp_c, na.rm = TRUE),
-            min_avg_temp_c = min(temp_c, na.rm = TRUE),
-            max_avg_temp_c = max(temp_c, na.rm = TRUE),
-            total_yawns = sum(total_yawns, na.rm = TRUE),
-            .groups = "drop")
-  #mutate(total_yawns = replace_na(total_yawns, 0))
-weather_df <- Weather |>
-  mutate(date = as.Date(date_time)) |>
-  group_by(date) |>
-  summarise(
-    mean_temp_c = mean(temp_c, na.rm = TRUE),
-    min_temp_c = min(temp_c, na.rm = TRUE),
-    max_temp_c = max(temp_c, na.rm = TRUE),
-    .groups = "drop")
-
-yawn_df <- all_yawn_data |>
-  filter(age_class != "UNK") |>
-  mutate(date = as.Date(date_time)) |>
-  count(date, age_class, name = "total_yawns")
-```
-
 
 ```{r}
 long_yawn_data <- all_yawn_data |>
@@ -224,8 +176,18 @@ facerub_lm <- lmer(rubs_amount_rate ~ interval + age_class +
                                !is.na(skin_status), eye_status != "NIGHT"),
                  na.action = na.omit)
 
-duration_lm <- lm(yawn_duration ~ symmetry + eye_status + skin_status + 
-                  age_class + temp_f + humidity,
+tongue_lm <- lmer(tongue_flicks_rate ~ interval + age_class + 
+                   eye_status + skin_status + temp_f +
+                   (1|yawn_ID), 
+                 data = filter(long_yawn_data, 
+                               !is.na(tongue_flicks_rate),
+                               age_class != "UNK", 
+                               !is.na(eye_status), eye_status != "NIGHT",
+                               !is.na(skin_status), eye_status != "NIGHT"),
+                 na.action = na.omit)
+
+duration_lm <- lm(yawn_duration ~ symmetry*age_class + eye_status + skin_status 
+                   + temp_f + humidity,
                   data = filter(all_yawn_data, 
                                age_class != "UNK", 
                                eye_status != "NA", eye_status != "NIGHT",
@@ -234,6 +196,7 @@ duration_lm <- lm(yawn_duration ~ symmetry + eye_status + skin_status +
 
 
 summary(facerub_lm)
+summary(tongue_lm)
 summary(duration_lm)
 # pairs(emmeans(facerub_lm, ~ age_class:interval))
 # pairs(emmeans(duration_lm, ~ age_class))
@@ -250,7 +213,7 @@ write_csv(all_yawn_data, "yawn_data.csv")
 #| warning: False
 
 ggplot(mutate(filter(long_yawn_data, age_class != "UNK"),
-              age_class = factor(age_class, levels = c("Baby", "Adult")),
+              age_class = factor(age_class, levels = c("Neonate", "Adult")),
               interval = str_replace(interval, "Before", "Before Yawn"),
               interval = str_replace(interval, "After", "After Yawn"),
               interval = factor(interval, levels = c("Before Yawn", "After Yawn"))),
@@ -269,7 +232,7 @@ ggplot(mutate(filter(long_yawn_data, age_class != "UNK"),
 
 
 ggplot(mutate(filter(long_yawn_data, age_class != "UNK"),
-              age_class = factor(age_class, levels = c("Baby", "Adult")),
+              age_class = factor(age_class, levels = c("Neonate", "Adult")),
               interval = str_replace(interval, "Before", "Before Yawn"),
               interval = str_replace(interval, "After", "After Yawn"),
               interval = factor(interval, levels = c("Before Yawn", "After Yawn"))),
@@ -279,11 +242,33 @@ ggplot(mutate(filter(long_yawn_data, age_class != "UNK"),
        x = " Age Class",
        color = "Time Interval")+
   theme_bw()+
-  theme(panel.grid = element_blank(),
+  theme(
+        panel.grid = element_blank(),
         axis.title = element_text(size = 20),
         axis.text = element_text(size = 16),
         legend.title = element_text(size = 16),
         legend.text = element_text(size = 14))
+```
+
+
+```{r}
+#for the day cycle temp graph below
+time_of_day_df <- Weather |>
+  filter(hour(date_time) >= 8 & hour(date_time) <= 20) |>
+  mutate(time_bin = format(date_time, "%H:%M")) |>
+  group_by(time_bin, time_decimal) |>
+  summarise(mean_temp_c = mean(temp_c, na.rm = TRUE),
+            min_avg_temp_c = min(temp_c, na.rm = TRUE),
+            max_avg_temp_c = max(temp_c, na.rm = TRUE),
+            .groups = "drop") |>
+  left_join(
+    all_yawn_data |>
+      filter(hour(DateTime) >= 8, hour(DateTime) <= 20) |>
+      mutate(time_bin = format(date_time, "%H:%M")) |>
+      count(time_bin, name = "total_yawns"),
+    by = "time_bin") |>
+  mutate(total_yawns = replace_na(total_yawns, 0),
+         total_yawns = as.numeric(total_yawns))
 ```
 
 
@@ -314,6 +299,23 @@ ggplot(time_of_day_df, aes(x = time_decimal)) +
         legend.text = element_text(size = 14))
 ```
 
+```{r}
+#for the seasonal graph below
+weather_df <- Weather |>
+  mutate(date = as.Date(date_time)) |>
+  group_by(date) |>
+  summarise(
+    mean_temp_c = mean(temp_c, na.rm = TRUE),
+    min_temp_c = min(temp_c, na.rm = TRUE),
+    max_temp_c = max(temp_c, na.rm = TRUE),
+    .groups = "drop")
+
+yawn_df <- all_yawn_data |>
+  filter(age_class != "UNK") |>
+  mutate(date = as.Date(date_time)) |>
+  count(date, age_class, name = "total_yawns")
+```
+
 
 ```{r}
 scale_factor <- max(yawn_df$total_yawns, na.rm = TRUE) /
@@ -323,23 +325,48 @@ ggplot() +
   geom_ribbon(
     data = weather_df,
     aes(x = date, ymin = min_temp_c, ymax = max_temp_c), 
-    fill = "grey70", alpha = 0.3  ) +
+    fill = "grey70", alpha = 0.3) +
+  geom_col(
+    data = yawn_df,
+    aes(x = date, y = total_yawns/scale_factor, fill = age_class),
+    alpha = 0.9) +
   geom_line(
     data = weather_df,
     aes(x = date, y = mean_temp_c),
-    linewidth = 1  ) +
-  geom_col(
-    data = yawn_df,
-    aes(x = date, y = total_yawns, fill = age_class),
-    alpha = 0.9) +
+    linewidth = .8) +
+  scale_y_continuous(
+    name = "Temperature (°C)",
+    sec.axis = sec_axis(
+      ~ . * scale_factor,
+      name = "Yawn Count")) +
   scale_x_date(
     date_breaks = "1 month", date_labels = "%b",
     expand = expansion(mult = c(0.01, 0.01))) +
-  labs(x = "Date", y = "Temperature (°C) / Yawns") +
+  labs(x = "Date", fill = "Age Class") +
   theme_bw() +
-  theme(panel.grid = element_blank())
+  theme(panel.grid = element_blank(),
+        axis.title = element_text(size = 18),
+        axis.text = element_text(size = 16),
+        legend.title = element_text(size = 16),
+        legend.text = element_text(size = 14))
 ```
 
+```{r}
+#graoh below
+date_time_df <- Weather |>
+  left_join(
+    all_yawn_data |>
+      count(date_time, name = "total_yawns"),
+    by = "date_time") |>
+  mutate(date = ymd(format(date_time, "%Y-%m-%d")),
+         total_yawns = as.numeric(total_yawns)) |> 
+  group_by(date) |>
+  summarise(mean_temp_c = mean(temp_c, na.rm = TRUE),
+            min_avg_temp_c = min(temp_c, na.rm = TRUE),
+            max_avg_temp_c = max(temp_c, na.rm = TRUE),
+            total_yawns = sum(total_yawns, na.rm = TRUE),
+            .groups = "drop")
+```
 
 
 ```{r}
@@ -372,33 +399,54 @@ ggplot(date_time_df, aes(x = date)) +
 ```
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 ```{r}
-# ggplot(date_time_df, aes(x = date_time)) +
-#   geom_line(aes(y = temp_f)) +
-#   geom_point(
-#     aes(y = total_yawns / max(total_yawns, na.rm = TRUE) * max(temp_f, na.rm = TRUE)),
-#     alpha = 0.5) +
-#   scale_y_continuous(
-#     name = "Temperature (°F)",
-#     sec.axis = sec_axis(
-#       ~ . / max(date_time_df$temp_f, na.rm = TRUE) * max(date_time_df$total_yawns, na.rm = TRUE),
-#       name = "Yawn occurrence")) +
-#   labs(x = "Date/time", 
-#        title = "Temperature and Yawn Occurrence Over Time")
+ggplot(
+  mutate(
+    filter(
+      all_yawn_data, !is.na(symmetry), age_class != "UNK"),
+    age_class = factor(age_class, levels = c("Neonate", "Adult")),
+    symmetry = case_when(
+      symmetry == "s" ~ "Symmetric",
+      symmetry == "a" ~ "Asymmetric",
+      TRUE ~ symmetry)),
+       aes(x = age_class, y = yawn_duration, color = symmetry)) +
+  geom_boxplot() +
+  labs(x = "Age Class",
+       y = "Yawn Duration (s)",
+       color = "Jaw Symmetry")+
+  theme_bw()+
+  theme(panel.grid = element_blank(),
+        axis.title = element_text(size = 20),
+        axis.text = element_text(size = 16),
+        legend.title = element_text(size = 16),
+        legend.text = element_text(size = 14))
+
+ggplot(
+  mutate(
+    filter(
+      all_yawn_data, !is.na(symmetry), age_class != "UNK"),
+    age_class = factor(age_class, levels = c("Neonate", "Adult")),
+    symmetry = case_when(
+      symmetry == "s" ~ "Symmetric",
+      symmetry == "a" ~ "Asymmetric",
+      TRUE ~ symmetry)) |> 
+  count(age_class, symmetry),
+       aes(x = age_class, y = n, fill = symmetry)) +
+  geom_col(position = "dodge") +
+  labs(x = "Age Class",
+       y = "Count",
+       fill = "Jaw Symmetry")+
+  theme_bw()+
+  theme(panel.grid = element_blank(),
+        axis.title = element_text(size = 20),
+        axis.text = element_text(size = 16),
+        legend.title = element_text(size = 16),
+        legend.text = element_text(size = 14))
 ```
-```
+
+
+
+
 
 
 
