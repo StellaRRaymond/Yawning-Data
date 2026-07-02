@@ -103,6 +103,7 @@ yawn_data_only <- read_xlsx("Yawn Data.xlsx", sheet = "Master data") |>
          yawn_duration = na_if(yawn_duration, "NA"), 
          time_frame_before = na_if(time_frame_before, "NA"), 
          time_frame_after = na_if(time_frame_after, "NA"), 
+         touching = na_if(touching, "NA"), 
          time_frame_sec_before = convert_seconds(time_frame_before),
          time_frame_sec_after = convert_seconds(time_frame_after),
          time_frame_sec_before = as.numeric(na_if(
@@ -167,7 +168,7 @@ long_yawn_data <- all_yawn_data |>
 
 ```{r}
 facerub_lm <- lmer(rubs_amount_rate ~ interval + age_class + 
-                   eye_status + skin_status +
+                   eye_status + skin_status + temp_f +
                    (1|yawn_ID), 
                  data = filter(long_yawn_data, 
                                !is.na(rubs_amount_rate),
@@ -203,9 +204,32 @@ summary(duration_lm)
 ```
 
 
+
 ```{r}
-write_csv(long_yawn_data, "long_yawn_data.csv")
-write_csv(all_yawn_data, "yawn_data.csv")
+
+ggplot(filter(all_yawn_data, !is.na(yawn_duration), !is.na(temp_c), age_class != "UNK"),
+       aes(x = temp_c, y = yawn_duration))+
+  geom_point(aes(color = age_class))+
+  geom_smooth(se=F, color = "black")+
+  labs(x = "Temperature (ºC)", y = "Yawn Duration (s)", color = "Age Class")+
+  scale_color_manual(values = c("Adult" = "steelblue1",
+                               "Neonate" = "orange2"))+
+  theme_bw()+
+  theme(
+        panel.grid = element_blank(),
+        axis.title = element_text(size = 20),
+        axis.text = element_text(size = 16),
+        legend.title = element_text(size = 16),
+        legend.text = element_text(size = 14))
+
+```
+
+
+
+
+```{r}
+# write_csv(long_yawn_data, "long_yawn_data.csv")
+# write_csv(all_yawn_data, "yawn_data.csv")
 ```
 
 
@@ -265,10 +289,12 @@ time_of_day_df <- Weather |>
     all_yawn_data |>
       filter(hour(DateTime) >= 8, hour(DateTime) <= 20) |>
       mutate(time_bin = format(date_time, "%H:%M")) |>
+      group_by(age_class) |> 
       count(time_bin, name = "total_yawns"),
     by = "time_bin") |>
   mutate(total_yawns = replace_na(total_yawns, 0),
-         total_yawns = as.numeric(total_yawns))
+         total_yawns = as.numeric(total_yawns)) |> 
+  filter(age_class != "UNK", !is.na(age_class))
 ```
 
 
@@ -278,19 +304,21 @@ temp_max <- max(time_of_day_df$max_avg_temp_c, na.rm = TRUE)
 yawn_max <- max(time_of_day_df$total_yawns, na.rm = TRUE)
 
 ggplot(time_of_day_df, aes(x = time_decimal)) +
-  geom_col(aes(y = total_yawns), alpha = 0.5) +
+  geom_col(aes(y = total_yawns, fill = age_class)) +
   geom_ribbon(
     aes(ymin = (min_avg_temp_c - temp_min) / (temp_max - temp_min) * yawn_max,
         ymax = (max_avg_temp_c - temp_min) / (temp_max - temp_min) * yawn_max),
     alpha = 0.25, show.legend = FALSE) +
   geom_line(
     aes(y = (mean_temp_c - temp_min) / (temp_max - temp_min) * yawn_max),
-    color = "black", size = 1) +
+    color = "black", linewidth = 1) +
   scale_y_continuous(
     name = "Total Yawns",
     sec.axis = sec_axis(~ . / yawn_max * (temp_max - temp_min) + temp_min,
     name = "Mean Temperature (°C)")) +
-  labs(x = "Time of Day") +
+  scale_fill_manual(values = c("Adult" = "steelblue1",
+                               "Neonate" = "orange2")) +
+  labs(x = "Time of Day", fill = "Age Class") +
   theme_bw() +
   theme(panel.grid = element_blank(),
         axis.title = element_text(size = 20),
@@ -322,18 +350,20 @@ scale_factor <- max(yawn_df$total_yawns, na.rm = TRUE) /
   max(weather_df$max_temp_c, na.rm = TRUE)
 
 ggplot() +
-  geom_ribbon(
-    data = weather_df,
-    aes(x = date, ymin = min_temp_c, ymax = max_temp_c), 
-    fill = "grey70", alpha = 0.3) +
   geom_col(
     data = yawn_df,
     aes(x = date, y = total_yawns/scale_factor, fill = age_class),
     alpha = 0.9) +
+  geom_ribbon(
+    data = weather_df,
+    aes(x = date, ymin = min_temp_c, ymax = max_temp_c), 
+    fill = "black", alpha = 0.25) +
   geom_line(
     data = weather_df,
     aes(x = date, y = mean_temp_c),
     linewidth = .8) +
+  scale_fill_manual(values = c("Adult" = "steelblue1",
+                               "Neonate" = "orange2")) +
   scale_y_continuous(
     name = "Temperature (°C)",
     sec.axis = sec_axis(
@@ -444,9 +474,141 @@ ggplot(
         legend.text = element_text(size = 14))
 ```
 
+```{r}
+ggplot(mutate(filter(long_yawn_data, !is.na(age_class), age_class != "UNK", !is.na(rubs_amount_rate)), 
+              interval = case_when(
+                        interval == "Before" ~ "Before Yawn",
+                        interval == "After" ~ "After Yawn",
+                      TRUE ~ interval
+                      ),
+              interval = factor(interval, levels = c("Before Yawn", "After Yawn"))),
+       aes(x = interval, y = rubs_amount_rate, 
+           group = yawn_ID, color = age_class)) +
+  scale_color_manual(values = c("Adult" = "steelblue1",
+                                "Neonate" = "orange")) +
+  geom_point() +
+  geom_line() +
+  facet_wrap(~age_class) +
+  stat_summary(aes(group = age_class),
+               fun = mean,
+               geom = "line",
+               color = "black",
+               linewidth = 1) +
+  labs(x = "",
+       y = expression("Face Rub Rate " * "("*frac("face rubs", "seconds")*")"),
+       color = "Age Class"
+       ) +
+  theme_bw()+
+  theme(panel.grid = element_blank(),
+        axis.title = element_text(size = 20),
+        axis.text = element_text(size = 16),
+        legend.title = element_text(size = 16),
+        legend.text = element_text(size = 14), 
+        strip.text = element_text(size = 14))
+```
+
+```{r}
+rub_count_graph <- mutate(
+                      filter(
+                        long_yawn_data,
+                        age_class != "UNK", !is.na(age_class)),
+                      age_class = factor(age_class, levels = c("Neonate", "Adult")),
+                      rubs_presence = case_when(
+                        rubs_presence == "yes" ~ "Yes",
+                        rubs_presence == "no" ~ "No",
+                        rubs_presence == is.na(rubs_presence) ~ "NA",
+                        TRUE ~ rubs_presence),
+                      interval = case_when(
+                        interval == "Before" ~ "Before Yawn",
+                        interval == "After" ~ "After Yawn",
+                      TRUE ~ interval
+                      ),
+                      interval = factor(interval, levels = c("Before Yawn", "After Yawn"))
+                      ) |> 
+                    count(age_class, rubs_presence, interval)
+
+ggplot(rub_count_graph,
+       aes(x = age_class, y = n, fill = rubs_presence)) +
+  facet_wrap(~ interval)+
+  geom_col(position = "stack") +
+  geom_text(aes(label = n, group = interaction(age_class, rubs_presence, interval)),
+            position = position_stack(vjust = 0.5),
+            color = "white", size = 5) +
+  labs(x = "Age Class", y = "Yawn Occurences",
+       fill = "Face Rubbed?") +
+  theme_bw()+
+  theme(panel.grid = element_blank(),
+        axis.title = element_text(size = 20),
+        axis.text = element_text(size = 16),
+        legend.title = element_text(size = 16),
+        legend.text = element_text(size = 14),
+        strip.text = element_text(size = 14))
+```
 
 
+```{r}
+flick_count_graph <- mutate(
+                      filter(
+                        long_yawn_data, 
+                        age_class != "UNK", !is.na(age_class)),
+                      age_class = factor(age_class, levels = c("Neonate", "Adult")),
+                      tongue_flicks = as.numeric(tongue_flicks),
+                      flick_presence = case_when(
+                        tongue_flicks > 0 ~ "Yes", 
+                        tongue_flicks == 0 ~"No",
+                        tongue_flicks == is.na(tongue_flicks) ~ "NA"
+                        ),
+                      interval = case_when(
+                        interval == "Before" ~ "Before Yawn",
+                        interval == "After" ~ "After Yawn",
+                      TRUE ~ interval
+                      ),
+                      interval = factor(interval, levels = c("Before Yawn", "After Yawn"))
+                      ) |> 
+                    count(age_class, flick_presence, interval)
+
+ggplot(flick_count_graph,
+       aes(x = age_class, y = n, fill = flick_presence)) +
+  facet_wrap(~ interval)+
+  geom_col(position = "stack") +
+  geom_text(aes(label = n, group = interaction(age_class, flick_presence, interval)),
+            position = position_stack(vjust = 0.5),
+            color = "white", size = 5) +
+  labs(x = "Age Class", y = "Yawn Occurences",
+       fill = "Tongue Flicked?") +
+  theme_bw()+
+  theme(panel.grid = element_blank(),
+        axis.title = element_text(size = 20),
+        axis.text = element_text(size = 16),
+        legend.title = element_text(size = 16),
+        legend.text = element_text(size = 14),
+        strip.text = element_text(size = 14))
+```
 
 
+```{r}
+
+ggplot(
+  count(
+    mutate(
+      filter(all_yawn_data, !is.na(age_class), age_class != "UNK", !is.na(touching)),
+      touching = case_when(touching == "yes" ~ "Yes",
+                           touching == "no" ~ "No"),
+      ), age_class, touching), aes(x = age_class, y = n, fill = touching)) +
+  geom_col() +
+  geom_text(aes(label = n, group = interaction(age_class, touching)),
+            position = position_stack(vjust = .5),
+            color = "black", size = 5) +
+  labs(x = "Age Class", y = "Yawn Occurences",
+       fill = "Touching?") +
+  theme_bw()+
+  theme(panel.grid = element_blank(),
+        axis.title = element_text(size = 20),
+        axis.text = element_text(size = 16),
+        legend.title = element_text(size = 16),
+        legend.text = element_text(size = 14))
+
+
+```
 
 
